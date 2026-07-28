@@ -1,0 +1,20 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- House outline -->
+    <path
+        android:fillColor="#3B82F6"
+        android:pathData="M54,28L30,48v32h48V48L54,28z M54,35.6l17,14.2v23.2H37V49.8L54,35.6z" />
+    <!-- Dashboard tiles inside the house -->
+    <path
+        android:fillColor="#8B5CF6"
+        android:pathData="M42,54h9v8h-9z" />
+    <path
+        android:fillColor="#8B5CF6"
+        android:pathData="M57,54h9v8h-9z" />
+    <path
+        android:fillColor="#3B82F6"
+        android:pathData="M42,65h24v5h-24z" />
+</vector>
