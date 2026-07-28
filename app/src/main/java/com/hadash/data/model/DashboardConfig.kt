@@ -530,11 +530,14 @@ data class DashboardPage(
     val cards: List<CardConfig> = emptyList(),
 )
 
+/** Id of the page a fresh install starts with; deliberately stable, not random. */
+const val DEFAULT_PAGE_ID = "home"
+
 @Serializable
 data class AppConfig(
     val version: Int = 1,
     val theme: ThemeConfig = ThemeConfig(),
-    val pages: List<DashboardPage> = listOf(DashboardPage()),
+    val pages: List<DashboardPage> = listOf(DashboardPage(id = DEFAULT_PAGE_ID)),
 ) {
     fun page(id: String): DashboardPage? = pages.firstOrNull { it.id == id }
 
