@@ -4,16 +4,20 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.hadash.ServiceLocator
+import com.hadash.data.model.AlertRule
 import com.hadash.data.model.AppConfig
+import com.hadash.data.model.BehaviorConfig
 import com.hadash.data.model.CardConfig
 import com.hadash.data.model.ConnectionStatus
 import com.hadash.data.model.DashboardPage
 import com.hadash.data.model.HaConnection
 import com.hadash.data.model.HaEntity
 import com.hadash.data.model.HistorySeries
+import com.hadash.data.model.SecurityConfig
 import com.hadash.data.model.TapAction
 import com.hadash.data.model.ThemeConfig
 import com.hadash.data.net.HaJson
+import com.hadash.service.MonitorService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -115,6 +119,44 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun moveCard(pageId: String, cardId: String, offset: Int) {
         repository.updateConfig { it.moveCard(pageId, cardId, offset) }
     }
+
+    fun duplicateCard(pageId: String, cardId: String) {
+        repository.updateConfig { it.duplicateCard(pageId, cardId) }
+        _message.value = "Karta zkopírována"
+    }
+
+    // -- behaviour, security and alerts --------------------------------------
+
+    fun updateBehavior(transform: (BehaviorConfig) -> BehaviorConfig) {
+        repository.updateConfig { it.copy(behavior = transform(it.behavior)) }
+    }
+
+    fun updateSecurity(transform: (SecurityConfig) -> SecurityConfig) {
+        repository.updateConfig { it.copy(security = transform(it.security)) }
+    }
+
+    /** Turns background monitoring on or off, keeping the service in sync. */
+    fun setBackgroundMonitoring(enabled: Boolean) {
+        updateBehavior { it.copy(backgroundMonitoring = enabled) }
+        MonitorService.sync(getApplication(), enabled)
+    }
+
+    /** Re-applies the stored preference, e.g. after the app was restarted. */
+    fun syncBackgroundMonitoring() {
+        MonitorService.sync(getApplication(), config.value.behavior.backgroundMonitoring)
+    }
+
+    fun saveAlert(rule: AlertRule) {
+        repository.updateConfig { it.upsertAlert(rule) }
+    }
+
+    fun deleteAlert(ruleId: String) {
+        repository.updateConfig { it.removeAlert(ruleId) }
+        _message.value = "Hlídání smazáno"
+    }
+
+    fun canPostNotifications(): Boolean =
+        ServiceLocator.alertMonitor(getApplication()).canPostNotifications()
 
     fun addPage(name: String) {
         repository.updateConfig { it.copy(pages = it.pages + DashboardPage(name = name.ifBlank { "Nový" })) }

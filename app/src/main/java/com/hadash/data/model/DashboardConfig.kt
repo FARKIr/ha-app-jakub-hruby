@@ -32,6 +32,18 @@ enum class BackgroundStyle(val label: String) {
     GRADIENT("Přechod"),
     AURORA("Aurora"),
     MESH("Mesh"),
+    IMAGE("Vlastní fotka"),
+}
+
+/**
+ * Protection against accidental activation — the dashboard is full of things
+ * you really do not want to trigger by brushing the screen.
+ */
+enum class LockMode(val label: String, val description: String) {
+    NONE("Bez zámku", "Reaguje hned"),
+    CONFIRM("Potvrzení", "Zeptá se před provedením"),
+    LONG_PRESS("Podržení", "Nutné podržet prst"),
+    PIN("PIN kód", "Vyžádá si PIN z nastavení"),
 }
 
 enum class TapAction(val label: String) {
@@ -93,7 +105,69 @@ data class ThemeConfig(
     val colorfulIcons: Boolean = true,
     val showHeaderClock: Boolean = true,
     val animationsEnabled: Boolean = true,
+    /** Content URI of a user-picked photo, used when [backgroundStyle] is IMAGE. */
+    val backgroundImageUri: String? = null,
+    /** How much the photo is darkened so cards stay readable. */
+    val backgroundImageDim: Float = 0.45f,
+    val backgroundImageBlur: Float = 0f,
 )
+
+/** Anti-mistap and privacy settings. */
+@Serializable
+data class SecurityConfig(
+    /** Empty = no PIN configured; [LockMode.PIN] then falls back to a confirmation. */
+    val pin: String = "",
+    /** Ask for the PIN before the dashboard can be edited. */
+    val lockEditMode: Boolean = false,
+)
+
+/** Behaviour that is neither look nor security. */
+@Serializable
+data class BehaviorConfig(
+    val keepScreenOn: Boolean = false,
+    val hapticFeedback: Boolean = true,
+    /** Keep the connection alive in a foreground service so alerts still fire. */
+    val backgroundMonitoring: Boolean = false,
+    val confirmCardDeletion: Boolean = true,
+)
+
+// ---------------------------------------------------------------------------
+// Alerts
+// ---------------------------------------------------------------------------
+
+enum class AlertCondition(val label: String, val needsThreshold: Boolean) {
+    ABOVE("Vyšší než", true),
+    BELOW("Nižší než", true),
+    OUTSIDE("Mimo rozsah", true),
+    EQUALS("Rovná se textu", false),
+    TURNS_ON("Zapne se / otevře", false),
+    TURNS_OFF("Vypne se / zavře", false),
+    CHANGES("Jakákoli změna", false),
+    UNAVAILABLE("Přestane odpovídat", false),
+}
+
+/** One user-defined watch on an entity that can raise a notification. */
+@Serializable
+data class AlertRule(
+    val id: String = newId(),
+    val name: String = "",
+    val entityId: String = "",
+    val condition: AlertCondition = AlertCondition.ABOVE,
+    val threshold: Float = 0f,
+    /** Upper bound for [AlertCondition.OUTSIDE]. */
+    val thresholdHigh: Float = 100f,
+    /** Compared value for [AlertCondition.EQUALS]. */
+    val textValue: String = "",
+    val enabled: Boolean = true,
+    /** Minimum gap between two notifications of this rule. */
+    val cooldownMinutes: Int = 15,
+    /** Also notify when the value returns to normal. */
+    val notifyOnRecovery: Boolean = false,
+    val customMessage: String = "",
+) {
+    val displayName: String
+        get() = name.ifBlank { entityId.substringAfter('.').replace('_', ' ') }
+}
 
 // ---------------------------------------------------------------------------
 // Cards
@@ -130,6 +204,9 @@ sealed class CardConfig {
         accent: Long? = this.accent,
         style: CardStyle? = this.style,
     ): CardConfig
+
+    /** Used when duplicating a card, which must not reuse the original id. */
+    abstract fun withId(newId: String): CardConfig
 }
 
 @Serializable
@@ -155,6 +232,8 @@ data class EntityCard(
 ) : CardConfig() {
     override fun withCommon(title: String, span: Int, accent: Long?, style: CardStyle?) =
         copy(title = title, span = span, accent = accent, style = style)
+
+    override fun withId(newId: String) = copy(id = newId)
 }
 
 @Serializable
@@ -168,9 +247,14 @@ data class ToggleCard(
     val entityId: String = "",
     val icon: String? = null,
     val showState: Boolean = true,
+    /** When true only the switch itself toggles, so scrolling can never flip it. */
+    val switchOnly: Boolean = true,
+    val lock: LockMode = LockMode.NONE,
 ) : CardConfig() {
     override fun withCommon(title: String, span: Int, accent: Long?, style: CardStyle?) =
         copy(title = title, span = span, accent = accent, style = style)
+
+    override fun withId(newId: String) = copy(id = newId)
 }
 
 @Serializable
@@ -188,12 +272,21 @@ data class ButtonCard(
     val service: String = "",
     /** Raw JSON merged into the service payload. */
     val serviceData: String = "",
+    /** Legacy flag kept for configs saved before [lock] existed. */
     val confirm: Boolean = false,
+    val lock: LockMode = LockMode.NONE,
     val filled: Boolean = true,
     val iconSize: IconSizeOption = IconSizeOption.LARGE,
 ) : CardConfig() {
+
+    /** Old `confirm = true` configs behave like [LockMode.CONFIRM]. */
+    val effectiveLock: LockMode
+        get() = if (lock == LockMode.NONE && confirm) LockMode.CONFIRM else lock
+
     override fun withCommon(title: String, span: Int, accent: Long?, style: CardStyle?) =
         copy(title = title, span = span, accent = accent, style = style)
+
+    override fun withId(newId: String) = copy(id = newId)
 }
 
 @Serializable
@@ -212,6 +305,8 @@ data class LightCard(
 ) : CardConfig() {
     override fun withCommon(title: String, span: Int, accent: Long?, style: CardStyle?) =
         copy(title = title, span = span, accent = accent, style = style)
+
+    override fun withId(newId: String) = copy(id = newId)
 }
 
 @Serializable
@@ -231,6 +326,8 @@ data class SliderCard(
 ) : CardConfig() {
     override fun withCommon(title: String, span: Int, accent: Long?, style: CardStyle?) =
         copy(title = title, span = span, accent = accent, style = style)
+
+    override fun withId(newId: String) = copy(id = newId)
 }
 
 @Serializable
@@ -260,6 +357,8 @@ data class GaugeCard(
 ) : CardConfig() {
     override fun withCommon(title: String, span: Int, accent: Long?, style: CardStyle?) =
         copy(title = title, span = span, accent = accent, style = style)
+
+    override fun withId(newId: String) = copy(id = newId)
 }
 
 @Serializable
@@ -281,6 +380,8 @@ data class StatCard(
 ) : CardConfig() {
     override fun withCommon(title: String, span: Int, accent: Long?, style: CardStyle?) =
         copy(title = title, span = span, accent = accent, style = style)
+
+    override fun withId(newId: String) = copy(id = newId)
 }
 
 @Serializable
@@ -308,6 +409,8 @@ data class ChartCard(
 ) : CardConfig() {
     override fun withCommon(title: String, span: Int, accent: Long?, style: CardStyle?) =
         copy(title = title, span = span, accent = accent, style = style)
+
+    override fun withId(newId: String) = copy(id = newId)
 }
 
 @Serializable
@@ -327,6 +430,8 @@ data class GlanceCard(
 ) : CardConfig() {
     override fun withCommon(title: String, span: Int, accent: Long?, style: CardStyle?) =
         copy(title = title, span = span, accent = accent, style = style)
+
+    override fun withId(newId: String) = copy(id = newId)
 }
 
 @Serializable
@@ -344,6 +449,8 @@ data class ClimateCard(
 ) : CardConfig() {
     override fun withCommon(title: String, span: Int, accent: Long?, style: CardStyle?) =
         copy(title = title, span = span, accent = accent, style = style)
+
+    override fun withId(newId: String) = copy(id = newId)
 }
 
 @Serializable
@@ -359,6 +466,8 @@ data class CoverCard(
 ) : CardConfig() {
     override fun withCommon(title: String, span: Int, accent: Long?, style: CardStyle?) =
         copy(title = title, span = span, accent = accent, style = style)
+
+    override fun withId(newId: String) = copy(id = newId)
 }
 
 @Serializable
@@ -375,6 +484,8 @@ data class MediaCard(
 ) : CardConfig() {
     override fun withCommon(title: String, span: Int, accent: Long?, style: CardStyle?) =
         copy(title = title, span = span, accent = accent, style = style)
+
+    override fun withId(newId: String) = copy(id = newId)
 }
 
 @Serializable
@@ -390,6 +501,8 @@ data class WeatherCard(
 ) : CardConfig() {
     override fun withCommon(title: String, span: Int, accent: Long?, style: CardStyle?) =
         copy(title = title, span = span, accent = accent, style = style)
+
+    override fun withId(newId: String) = copy(id = newId)
 }
 
 @Serializable
@@ -406,6 +519,8 @@ data class CameraCard(
 ) : CardConfig() {
     override fun withCommon(title: String, span: Int, accent: Long?, style: CardStyle?) =
         copy(title = title, span = span, accent = accent, style = style)
+
+    override fun withId(newId: String) = copy(id = newId)
 }
 
 @Serializable
@@ -423,6 +538,8 @@ data class TextCard(
 ) : CardConfig() {
     override fun withCommon(title: String, span: Int, accent: Long?, style: CardStyle?) =
         copy(title = title, span = span, accent = accent, style = style)
+
+    override fun withId(newId: String) = copy(id = newId)
 }
 
 @Serializable
@@ -440,6 +557,8 @@ data class HeaderCard(
 ) : CardConfig() {
     override fun withCommon(title: String, span: Int, accent: Long?, style: CardStyle?) =
         copy(title = title, span = span, accent = accent, style = style)
+
+    override fun withId(newId: String) = copy(id = newId)
 }
 
 /** Catalogue of card types shown in the "add card" sheet. */
@@ -538,6 +657,9 @@ data class AppConfig(
     val version: Int = 1,
     val theme: ThemeConfig = ThemeConfig(),
     val pages: List<DashboardPage> = listOf(DashboardPage(id = DEFAULT_PAGE_ID)),
+    val security: SecurityConfig = SecurityConfig(),
+    val behavior: BehaviorConfig = BehaviorConfig(),
+    val alerts: List<AlertRule> = emptyList(),
 ) {
     fun page(id: String): DashboardPage? = pages.firstOrNull { it.id == id }
 
@@ -553,6 +675,26 @@ data class AppConfig(
     fun removeCard(pageId: String, cardId: String): AppConfig = updatePage(pageId) { page ->
         page.copy(cards = page.cards.filterNot { it.id == cardId })
     }
+
+    /** Copies a card and drops the copy right after the original. */
+    fun duplicateCard(pageId: String, cardId: String): AppConfig = updatePage(pageId) { page ->
+        val index = page.cards.indexOfFirst { it.id == cardId }
+        if (index < 0) {
+            page
+        } else {
+            val copy = page.cards[index].withId(newId())
+            page.copy(cards = page.cards.toMutableList().apply { add(index + 1, copy) })
+        }
+    }
+
+    fun upsertAlert(rule: AlertRule): AppConfig =
+        if (alerts.any { it.id == rule.id }) {
+            copy(alerts = alerts.map { if (it.id == rule.id) rule else it })
+        } else {
+            copy(alerts = alerts + rule)
+        }
+
+    fun removeAlert(ruleId: String): AppConfig = copy(alerts = alerts.filterNot { it.id == ruleId })
 
     fun moveCard(pageId: String, cardId: String, offset: Int): AppConfig = updatePage(pageId) { page ->
         val index = page.cards.indexOfFirst { it.id == cardId }

@@ -24,6 +24,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 import com.hadash.data.model.AppFont
+import com.hadash.data.model.BehaviorConfig
+import com.hadash.data.model.SecurityConfig
 import com.hadash.data.model.ThemeMode
 import com.hadash.data.model.ThemeConfig
 
@@ -33,6 +35,14 @@ val LocalThemeConfig: ProvidableCompositionLocal<ThemeConfig> =
 
 /** True when the resolved colour scheme is dark, regardless of how it got there. */
 val LocalIsDark: ProvidableCompositionLocal<Boolean> = staticCompositionLocalOf { true }
+
+/** Behaviour settings (haptics, screen-on, …) reachable from any card. */
+val LocalBehaviorConfig: ProvidableCompositionLocal<BehaviorConfig> =
+    staticCompositionLocalOf { BehaviorConfig() }
+
+/** PIN and edit-mode protection, needed wherever an action can be locked. */
+val LocalSecurityConfig: ProvidableCompositionLocal<SecurityConfig> =
+    staticCompositionLocalOf { SecurityConfig() }
 
 @Composable
 fun HaDashTheme(

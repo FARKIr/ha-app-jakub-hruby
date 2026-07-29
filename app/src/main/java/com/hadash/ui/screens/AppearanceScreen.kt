@@ -1,6 +1,9 @@
 package com.hadash.ui.screens
 
+import android.content.Intent
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -25,6 +28,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.hadash.data.model.AccentPresets
 import com.hadash.data.model.AppFont
@@ -44,7 +48,9 @@ import com.hadash.ui.components.ColorSetting
 import com.hadash.ui.components.DropdownSetting
 import com.hadash.ui.components.SettingsSection
 import com.hadash.ui.components.SliderSetting
+import com.hadash.ui.components.SettingRow
 import com.hadash.ui.components.SwitchSetting
+import com.hadash.ui.icons.HaIcons
 import com.hadash.ui.theme.LocalIsDark
 import kotlin.math.roundToInt
 
@@ -56,6 +62,23 @@ fun AppearanceScreen(viewModel: AppViewModel, onBack: () -> Unit) {
     val entities by viewModel.entities.collectAsState()
     val theme = config.theme
     val dark = LocalIsDark.current
+    val context = LocalContext.current
+
+    // OpenDocument (not the photo picker) because only it can hand out a
+    // permission that survives a reboot — the wallpaper has to keep working.
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            viewModel.updateTheme {
+                it.copy(backgroundImageUri = uri.toString(), backgroundStyle = BackgroundStyle.IMAGE)
+            }
+        }
+    }
 
     Box(Modifier.fillMaxSize()) {
         AppBackground { }
@@ -180,6 +203,52 @@ fun AppearanceScreen(viewModel: AppViewModel, onBack: () -> Unit) {
                             label = { it.label },
                             onSelected = { style -> viewModel.updateTheme { it.copy(backgroundStyle = style) } },
                         )
+                        if (theme.backgroundStyle == BackgroundStyle.IMAGE) {
+                            SettingRow(
+                                title = if (theme.backgroundImageUri.isNullOrBlank()) {
+                                    "Vybrat fotku z telefonu"
+                                } else {
+                                    "Změnit fotku"
+                                },
+                                subtitle = theme.backgroundImageUri?.takeIf { it.isNotBlank() }
+                                    ?.substringAfterLast('/')
+                                    ?: "Zatím nevybráno",
+                                onClick = { pickImage.launch(arrayOf("image/*")) },
+                                trailing = {
+                                    Icon(
+                                        HaIcons.image,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                },
+                            )
+                            SliderSetting(
+                                title = "Ztmavení fotky",
+                                value = theme.backgroundImageDim,
+                                onValueChange = { value ->
+                                    viewModel.updateTheme { it.copy(backgroundImageDim = value) }
+                                },
+                                valueRange = 0f..0.9f,
+                                valueLabel = "${(theme.backgroundImageDim * 100).roundToInt()} %",
+                            )
+                            SliderSetting(
+                                title = "Rozostření",
+                                value = theme.backgroundImageBlur,
+                                onValueChange = { value ->
+                                    viewModel.updateTheme { it.copy(backgroundImageBlur = value) }
+                                },
+                                valueRange = 0f..30f,
+                                valueLabel = "${theme.backgroundImageBlur.roundToInt()} dp",
+                            )
+                            if (!theme.backgroundImageUri.isNullOrBlank()) {
+                                SettingRow(
+                                    title = "Odebrat fotku",
+                                    onClick = {
+                                        viewModel.updateTheme { it.copy(backgroundImageUri = null) }
+                                    },
+                                )
+                            }
+                        }
                         ChipSetting(
                             title = "Styl karet",
                             options = CardStyle.entries.toList(),

@@ -1,8 +1,9 @@
 package com.hadash.ui.cards
 
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +51,7 @@ import com.hadash.data.model.HaEntity
 import com.hadash.data.model.HeaderCard
 import com.hadash.data.model.HistorySeries
 import com.hadash.data.model.LightCard
+import com.hadash.data.model.LockMode
 import com.hadash.data.model.MediaCard
 import com.hadash.data.model.SliderCard
 import com.hadash.data.model.StatCard
@@ -59,8 +61,12 @@ import com.hadash.data.model.ToggleCard
 import com.hadash.data.model.WeatherCard
 import com.hadash.ui.AppViewModel
 import com.hadash.ui.components.CardShell
+import com.hadash.ui.components.GuardedAction
 import com.hadash.ui.components.Sparkline
+import com.hadash.ui.components.rememberGuardedAction
 import com.hadash.ui.icons.HaIcons
+import com.hadash.ui.theme.LocalBehaviorConfig
+import com.hadash.ui.theme.LocalSecurityConfig
 import com.hadash.ui.theme.LocalThemeConfig
 import com.hadash.ui.theme.toColor
 
@@ -196,17 +202,35 @@ fun ToggleCardView(
     modifier: Modifier = Modifier,
 ) {
     val theme = LocalThemeConfig.current
+    val behavior = LocalBehaviorConfig.current
+    val security = LocalSecurityConfig.current
     val active = entity?.isOn == true
     val icon = HaIcons.forEntity(entity, card.icon)
     val name = card.title.ifBlank { entity?.friendlyName ?: card.entityId.ifBlank { "Nenastaveno" } }
+
+    val guard = rememberGuardedAction(
+        lock = card.lock,
+        pin = security.pin,
+        actionLabel = name,
+        hapticsEnabled = behavior.hapticFeedback,
+        onHint = { viewModel.notify(it) },
+        onRun = { if (card.entityId.isNotBlank()) viewModel.toggle(card.entityId) },
+    )
+    val openDetail: () -> Unit = { if (card.entityId.isNotBlank()) onMoreInfo(card.entityId) }
 
     CardShell(
         modifier = modifier,
         style = card.style,
         accent = accent,
         highlighted = active,
-        onClick = { if (card.entityId.isNotBlank()) viewModel.toggle(card.entityId) },
-        onLongClick = { if (card.entityId.isNotBlank()) onMoreInfo(card.entityId) },
+        // With switchOnly the card body never toggles, so scrolling past it or
+        // tapping the label can't flip a light or a heater by accident.
+        onClick = if (card.switchOnly) openDetail else guard.onTap,
+        onLongClick = when {
+            card.switchOnly -> null
+            guard.onLongPress != null -> guard.onLongPress
+            else -> openDetail
+        },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (theme.showIcons) {
@@ -228,12 +252,45 @@ fun ToggleCardView(
                     )
                 }
             }
-            Switch(
-                checked = active,
-                onCheckedChange = { if (card.entityId.isNotBlank()) viewModel.toggle(card.entityId) },
-                enabled = entity != null,
-            )
+            if (card.lock != LockMode.NONE) {
+                Icon(
+                    imageVector = HaIcons.lock,
+                    contentDescription = "Zamčeno",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(15.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+            }
+            GuardedSwitch(checked = active, enabled = entity != null, guard = guard)
         }
+    }
+}
+
+/**
+ * Switch that respects a [GuardedAction]: for a long-press lock it becomes a
+ * read-only indicator wrapped in a press-and-hold target.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun GuardedSwitch(checked: Boolean, enabled: Boolean, guard: GuardedAction) {
+    if (guard.requiresLongPress) {
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(20.dp))
+                .combinedClickable(
+                    enabled = enabled,
+                    onClick = guard.onTap,
+                    onLongClick = guard.onLongPress,
+                )
+        ) {
+            Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+        }
+    } else {
+        Switch(
+            checked = checked,
+            onCheckedChange = { guard.onTap() },
+            enabled = enabled,
+        )
     }
 }
 
@@ -246,25 +303,34 @@ fun ButtonCardView(
     modifier: Modifier = Modifier,
 ) {
     val theme = LocalThemeConfig.current
-    var confirming by remember { mutableStateOf(false) }
+    val behavior = LocalBehaviorConfig.current
+    val security = LocalSecurityConfig.current
     val icon = HaIcons.byMdiName(card.icon) ?: HaIcons.forEntity(entity)
+    val label = card.label.ifBlank { card.title.ifBlank { "Spustit" } }
 
-    fun fire() {
-        if (card.service.isNotBlank()) {
-            viewModel.callService(card.service, card.entityId.ifBlank { null }, card.serviceData)
-        } else if (card.entityId.isNotBlank()) {
-            viewModel.toggle(card.entityId)
-        } else {
-            viewModel.notify("Tlačítko nemá nastavenou akci")
-        }
-    }
+    val guard = rememberGuardedAction(
+        lock = card.effectiveLock,
+        pin = security.pin,
+        actionLabel = label,
+        hapticsEnabled = behavior.hapticFeedback,
+        onHint = { viewModel.notify(it) },
+        onRun = {
+            when {
+                card.service.isNotBlank() ->
+                    viewModel.callService(card.service, card.entityId.ifBlank { null }, card.serviceData)
+                card.entityId.isNotBlank() -> viewModel.toggle(card.entityId)
+                else -> viewModel.notify("Tlačítko nemá nastavenou akci")
+            }
+        },
+    )
 
     CardShell(
         modifier = modifier,
         style = card.style,
         accent = accent,
         highlighted = card.filled,
-        onClick = { if (card.confirm) confirming = true else fire() },
+        onClick = guard.onTap,
+        onLongClick = guard.onLongPress,
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -280,30 +346,26 @@ fun ButtonCardView(
                 )
                 Spacer(Modifier.height(8.dp))
             }
-            Text(
-                text = card.label.ifBlank { card.title.ifBlank { "Spustit" } },
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (card.effectiveLock != LockMode.NONE) {
+                    Icon(
+                        imageVector = HaIcons.lock,
+                        contentDescription = "Zamčeno",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
-    }
-
-    if (confirming) {
-        AlertDialog(
-            onDismissRequest = { confirming = false },
-            title = { Text("Potvrdit akci") },
-            text = { Text("Opravdu spustit „${card.label}“?") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirming = false
-                    fire()
-                }) { Text("Spustit") }
-            },
-            dismissButton = { TextButton(onClick = { confirming = false }) { Text("Zrušit") } },
-        )
     }
 }
 

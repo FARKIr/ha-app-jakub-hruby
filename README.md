@@ -67,12 +67,57 @@ Požadavky: JDK 17+ (Android Studio ho má vlastní), Android SDK 35, minSdk 26 
 Každá karta má navíc vlastní nadpis, šířku (1–4 sloupce), volitelnou vlastní barvu
 a možnost přebít globální styl karet.
 
+### Rozsahy se zadávají číslem
+
+U budíku, posuvníku i grafu se minimum a maximum píše přímo jako číslo – žádný
+posuvník s pevným stropem. Klidně 0 až 15 000 W nebo −273 až 100 °C. U grafu jde
+navíc pevně nastavit spodní i horní hranici osy Y (prázdné = automaticky) a výšku
+v dp. U budíku se stejným způsobem zadávají i hranice barevných zón.
+
+### Ochrana proti nechtěnému spuštění
+
+Karta přepínače ve výchozím stavu reaguje **jen na samotný spínač** – klepnutí
+kamkoli jinam otevře detail entity. Při rolování tak nejde omylem zhasnout světlo
+nebo vypnout kotel. Pokud ti vyhovuje původní chování, přepni v editoru
+*Přepínat jen spínačem* zpět.
+
+Přepínač i tlačítko se navíc dají zamknout:
+
+| Zámek | Chování |
+|---|---|
+| Bez zámku | Reaguje hned |
+| Potvrzení | Zeptá se dialogem |
+| Podržení | Krátké klepnutí jen napoví, spustí až podržení prstu |
+| PIN kód | Vyžádá si PIN nastavený v *Nastavení → Zabezpečení* |
+
+Zamčená karta má u sebe ikonku zámku. Stejným PINem jde zamknout i režim úprav,
+aby ti nikdo nepřeházel dashboard.
+
+## Upozornění na hodnoty
+
+V *Nastavení → Upozornění na hodnoty* si nastavíš hlídání libovolné entity:
+
+- **Podmínky:** vyšší než, nižší než, mimo rozsah, rovná se textu, zapne se,
+  vypne se, jakákoli změna, přestane odpovídat
+- **Prodleva** mezi dvěma oznámeními (chrání před záplavou u kolísavých čidel)
+- **Upozornění na návrat do normálu** a vlastní text oznámení
+
+Upozornění chodí jako běžná Android oznámení. Aby dorazila i se zavřenou
+aplikací, zapni *Hlídat i po zavření aplikace* – aplikace pak drží spojení
+s HA přes službu na popředí (trvalé oznámení v liště, které jde skrýt
+v nastavení kanálu „Hlídání na pozadí“).
+
+Chování je navržené tak, aby neotravovalo: hlídání se při startu jen „naočkuje“
+aktuálním stavem a upozorní až ve chvíli, kdy hodnota práh **překročí**, ne když
+už za ním dávno je.
+
 ## Možnosti vzhledu
 
 - **Motiv** – světlý / tmavý / podle systému, volitelně Material You podle tapety (Android 12+)
 - **Barvy** – hlavní i doplňková barva s HSL výběrem a hex polem, 12 přednastavených palet,
   vlastní barva pozadí, karet i textu
-- **Pozadí** – jednobarevné, přechod, *aurora* nebo *mesh* (jemné barevné záře)
+- **Pozadí** – jednobarevné, přechod, *aurora*, *mesh* (jemné barevné záře) nebo
+  **vlastní fotka z telefonu** s nastavitelným ztmavením a rozostřením
 - **Karty** – 6 stylů (plná, vyvýšená, obrysová, sklo, přechod, minimal), zaoblení rohů,
   průhlednost, stín, tloušťka okraje, mezery, okraje obrazovky
 - **Písmo** – 5 rodin, velikost 80–150 %, prostrkání, tučné a velká písmena u nadpisů
@@ -87,6 +132,16 @@ Změny se projeví okamžitě – obrazovka *Vzhled* má nahoře živý náhled 
 Můžeš mít víc stránek (např. *Domů*, *Světla*, *Energie*), každou s vlastním počtem
 sloupců. Přepínají se záložkami nahoře. Celá konfigurace se dá v *Nastavení* zkopírovat
 do schránky jako JSON, sdílet a zase načíst – hodí se pro přenos do jiného telefonu.
+
+V režimu úprav má každá karta lištu: posunout zpět, upravit, **duplikovat**, smazat
+(s potvrzením, které jde vypnout) a posunout vpřed.
+
+## Další drobnosti
+
+- **Nevypínat obrazovku** – pro tablet pověšený na zdi
+- **Vibrační odezva** při potvrzené akci
+- **Zámek režimu úprav** PINem
+- Zpětná kompatibilita: dashboardy uložené starší verzí aplikace se načtou beze změny
 
 ---
 

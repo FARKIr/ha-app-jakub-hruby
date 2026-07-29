@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
@@ -39,6 +40,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -56,11 +58,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.hadash.data.model.CardConfig
 import com.hadash.data.model.ConnectionStatus
 import com.hadash.data.model.HeaderCard
 import com.hadash.ui.AppViewModel
 import com.hadash.ui.cards.DashboardCardView
 import com.hadash.ui.components.AppBackground
+import com.hadash.ui.components.PinDialog
 import com.hadash.ui.icons.HaIcons
 import com.hadash.ui.theme.LocalThemeConfig
 import kotlin.math.min
@@ -83,6 +87,8 @@ fun DashboardScreen(
 
     var selectedPageIndex by rememberSaveable { mutableStateOf(0) }
     var moreInfoEntityId by remember { mutableStateOf<String?>(null) }
+    var pendingDelete by remember { mutableStateOf<CardConfig?>(null) }
+    var askEditPin by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     val pageIndex = selectedPageIndex.coerceIn(0, (config.pages.size - 1).coerceAtLeast(0))
@@ -120,7 +126,16 @@ fun DashboardScreen(
                         IconButton(onClick = { viewModel.refresh() }) {
                             Icon(Icons.Rounded.Refresh, contentDescription = "Obnovit")
                         }
-                        IconButton(onClick = { viewModel.setEditMode(!editMode) }) {
+                        IconButton(onClick = {
+                            // Leaving edit mode is always free; entering it can
+                            // be protected so a guest cannot rearrange anything.
+                            when {
+                                editMode -> viewModel.setEditMode(false)
+                                config.security.lockEditMode && config.security.pin.isNotBlank() ->
+                                    askEditPin = true
+                                else -> viewModel.setEditMode(true)
+                            }
+                        }) {
                             Icon(
                                 if (editMode) Icons.Rounded.Check else Icons.Rounded.Edit,
                                 contentDescription = "Upravit dashboard",
@@ -207,7 +222,14 @@ fun DashboardScreen(
                                 if (editMode) {
                                     EditOverlay(
                                         onEdit = { onEditCard(page.id, card.id) },
-                                        onDelete = { viewModel.deleteCard(page.id, card.id) },
+                                        onDelete = {
+                                            if (config.behavior.confirmCardDeletion) {
+                                                pendingDelete = card
+                                            } else {
+                                                viewModel.deleteCard(page.id, card.id)
+                                            }
+                                        },
+                                        onDuplicate = { viewModel.duplicateCard(page.id, card.id) },
                                         onMoveBack = { viewModel.moveCard(page.id, card.id, -1) },
                                         onMoveForward = { viewModel.moveCard(page.id, card.id, 1) },
                                         modifier = Modifier.align(Alignment.TopEnd),
@@ -226,6 +248,38 @@ fun DashboardScreen(
             entityId = entityId,
             viewModel = viewModel,
             onDismiss = { moreInfoEntityId = null },
+        )
+    }
+
+    pendingDelete?.let { card ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Smazat kartu?") },
+            text = {
+                Text(
+                    "Karta „${card.title.ifBlank { card.typeLabel }}“ zmizí z dashboardu. " +
+                        "V Home Assistantu se nic nezmění."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    page?.let { viewModel.deleteCard(it.id, card.id) }
+                    pendingDelete = null
+                }) { Text("Smazat") }
+            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Zrušit") } },
+        )
+    }
+
+    if (askEditPin) {
+        PinDialog(
+            expectedPin = config.security.pin,
+            title = "Odemkni režim úprav",
+            onDismiss = { askEditPin = false },
+            onUnlocked = {
+                askEditPin = false
+                viewModel.setEditMode(true)
+            },
         )
     }
 }
@@ -261,6 +315,7 @@ private fun ConnectionLine(status: ConnectionStatus, detail: String?) {
 private fun EditOverlay(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    onDuplicate: () -> Unit,
     onMoveBack: () -> Unit,
     onMoveForward: () -> Unit,
     modifier: Modifier = Modifier,
@@ -274,6 +329,7 @@ private fun EditOverlay(
     ) {
         MiniAction(Icons.Rounded.ArrowBack, "Posunout zpět", onMoveBack)
         MiniAction(Icons.Rounded.Edit, "Upravit", onEdit)
+        MiniAction(HaIcons.duplicate, "Duplikovat", onDuplicate)
         MiniAction(Icons.Rounded.Delete, "Smazat", onDelete, MaterialTheme.colorScheme.error)
         MiniAction(Icons.Rounded.ArrowForward, "Posunout vpřed", onMoveForward)
     }

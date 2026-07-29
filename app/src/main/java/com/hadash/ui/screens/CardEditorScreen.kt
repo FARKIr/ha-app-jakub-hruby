@@ -54,6 +54,7 @@ import com.hadash.data.model.HaEntity
 import com.hadash.data.model.HeaderCard
 import com.hadash.data.model.IconSizeOption
 import com.hadash.data.model.LightCard
+import com.hadash.data.model.LockMode
 import com.hadash.data.model.MediaCard
 import com.hadash.data.model.SliderCard
 import com.hadash.data.model.StatCard
@@ -69,6 +70,10 @@ import com.hadash.ui.components.ChipSetting
 import com.hadash.ui.components.ColorSetting
 import com.hadash.ui.components.DropdownSetting
 import com.hadash.ui.components.IconPickerDialog
+import com.hadash.ui.components.IntFieldSetting
+import com.hadash.ui.components.NumberFieldSetting
+import com.hadash.ui.components.OptionalNumberFieldSetting
+import com.hadash.ui.components.RangeFieldSetting
 import com.hadash.ui.components.SettingRow
 import com.hadash.ui.components.SettingsSection
 import com.hadash.ui.components.SliderSetting
@@ -422,6 +427,39 @@ private fun ToggleCardEditor(card: ToggleCard, entities: Map<String, HaEntity>, 
             SwitchSetting("Zobrazit stav", card.showState) { onChange(card.copy(showState = it)) }
         }
     }
+    SettingsSection("Ovládání a zámek") {
+        Column {
+            SwitchSetting(
+                title = "Přepínat jen spínačem",
+                checked = card.switchOnly,
+                subtitle = if (card.switchOnly) {
+                    "Klepnutí na kartu otevře detail – bezpečné při rolování"
+                } else {
+                    "Přepne se klepnutím kamkoli na kartu"
+                },
+            ) { onChange(card.copy(switchOnly = it)) }
+            LockSetting(card.lock) { onChange(card.copy(lock = it)) }
+        }
+    }
+}
+
+/** Shared lock picker for cards that can trigger something. */
+@Composable
+private fun LockSetting(lock: LockMode, onChange: (LockMode) -> Unit) {
+    DropdownSetting(
+        title = "Zámek proti nechtěnému spuštění",
+        options = LockMode.entries.toList(),
+        selected = lock,
+        label = { it.label },
+        subtitle = lock.description,
+        onSelected = onChange,
+    )
+    if (lock == LockMode.PIN) {
+        SettingRow(
+            title = "PIN se nastavuje v Nastavení → Zabezpečení",
+            subtitle = "Bez nastaveného PINu se karta jen zeptá na potvrzení",
+        )
+    }
 }
 
 @Composable
@@ -443,7 +481,7 @@ private fun ButtonCardEditor(card: ButtonCard, entities: Map<String, HaEntity>, 
                 onValueChange = { onChange(card.copy(serviceData = it)) },
                 singleLine = false,
             )
-            SwitchSetting("Vyžadovat potvrzení", card.confirm) { onChange(card.copy(confirm = it)) }
+            LockSetting(card.effectiveLock) { onChange(card.copy(lock = it, confirm = false)) }
             SwitchSetting("Zvýrazněné pozadí", card.filled) { onChange(card.copy(filled = it)) }
             ChipSetting(
                 title = "Velikost ikony",
@@ -474,9 +512,20 @@ private fun SliderCardEditor(card: SliderCard, entities: Map<String, HaEntity>, 
     SettingsSection("Posuvník") {
         Column {
             EntityField("Entita", card.entityId, entities) { onChange(card.copy(entityId = it)) }
-            SliderSetting("Minimum", card.min, { onChange(card.copy(min = it.roundToInt().toFloat())) }, -100f..500f)
-            SliderSetting("Maximum", card.max, { onChange(card.copy(max = it.roundToInt().toFloat())) }, 1f..1000f)
-            SliderSetting("Krok", card.step, { onChange(card.copy(step = it)) }, 0.1f..10f)
+            RangeFieldSetting(
+                title = "Rozsah",
+                min = card.min,
+                max = card.max,
+                onMinChange = { onChange(card.copy(min = it)) },
+                onMaxChange = { onChange(card.copy(max = it)) },
+                supporting = "Libovolná čísla; pokud entita hlásí vlastní min/max, mají přednost.",
+            )
+            NumberFieldSetting(
+                title = "Krok",
+                value = card.step,
+                onValueChange = { onChange(card.copy(step = it)) },
+                allowNegative = false,
+            )
             TextFieldSetting("Jednotka (volitelné)", card.unit) { onChange(card.copy(unit = it)) }
             SwitchSetting("Zobrazit hodnotu", card.showValue) { onChange(card.copy(showValue = it)) }
         }
@@ -495,9 +544,15 @@ private fun GaugeCardEditor(card: GaugeCard, entities: Map<String, HaEntity>, on
                 label = { it.label },
                 onSelected = { onChange(card.copy(gaugeStyle = it)) },
             )
-            SliderSetting("Minimum", card.min, { onChange(card.copy(min = it.roundToInt().toFloat())) }, -50f..500f)
-            SliderSetting("Maximum", card.max, { onChange(card.copy(max = it.roundToInt().toFloat())) }, 1f..1000f)
-            SliderSetting("Tloušťka", card.thickness, { onChange(card.copy(thickness = it)) }, 4f..30f)
+            RangeFieldSetting(
+                title = "Rozsah budíku",
+                min = card.min,
+                max = card.max,
+                onMinChange = { onChange(card.copy(min = it)) },
+                onMaxChange = { onChange(card.copy(max = it)) },
+                supporting = "Zadej libovolná čísla – např. 0 až 5000 W nebo -20 až 50 °C.",
+            )
+            SliderSetting("Tloušťka", card.thickness, { onChange(card.copy(thickness = it)) }, 4f..40f)
             StepperSetting("Desetinná místa", card.decimals, 0..3) { onChange(card.copy(decimals = it)) }
             SwitchSetting("Zobrazit jednotku", card.showUnit) { onChange(card.copy(showUnit = it)) }
             SwitchSetting("Barevné zóny", card.useSegments) { onChange(card.copy(useSegments = it)) }
@@ -507,13 +562,16 @@ private fun GaugeCardEditor(card: GaugeCard, entities: Map<String, HaEntity>, on
         SettingsSection("Barevné zóny") {
             Column {
                 card.segments.forEachIndexed { index, segment ->
-                    SliderSetting(
-                        title = "Zóna ${index + 1} od",
+                    NumberFieldSetting(
+                        title = "Zóna ${index + 1} začíná na",
                         value = segment.from,
                         onValueChange = { value ->
-                            onChange(card.copy(segments = card.segments.replaceAt(index, segment.copy(from = value.roundToInt().toFloat()))))
+                            onChange(
+                                card.copy(
+                                    segments = card.segments.replaceAt(index, segment.copy(from = value))
+                                )
+                            )
                         },
-                        valueRange = card.min..maxOf(card.max, card.min + 1f),
                     )
                     ColorSetting(
                         title = "Barva zóny ${index + 1}",
@@ -572,11 +630,22 @@ private fun ChartCardEditor(card: ChartCard, entities: Map<String, HaEntity>, on
             SwitchSetting("Popisky os", card.showAxisLabels) { onChange(card.copy(showAxisLabels = it)) }
             SliderSetting("Průhlednost výplně", card.fillOpacity, { onChange(card.copy(fillOpacity = it)) }, 0f..1f)
             SliderSetting("Tloušťka čáry", card.strokeWidth, { onChange(card.copy(strokeWidth = it)) }, 1f..6f)
-            SliderSetting(
-                title = "Výška",
-                value = card.height.toFloat(),
-                onValueChange = { onChange(card.copy(height = it.roundToInt())) },
-                valueRange = 120f..340f,
+            IntFieldSetting(
+                title = "Výška grafu",
+                value = card.height,
+                onValueChange = { onChange(card.copy(height = it.coerceIn(80, 900))) },
+                minimum = 80,
+                suffix = "dp",
+            )
+            OptionalNumberFieldSetting(
+                title = "Spodní hranice osy Y",
+                value = card.yMin,
+                onValueChange = { onChange(card.copy(yMin = it)) },
+            )
+            OptionalNumberFieldSetting(
+                title = "Horní hranice osy Y",
+                value = card.yMax,
+                onValueChange = { onChange(card.copy(yMax = it)) },
             )
         }
     }
@@ -685,17 +754,19 @@ private fun CameraCardEditor(card: CameraCard, entities: Map<String, HaEntity>, 
     SettingsSection("Kamera") {
         Column {
             EntityField("Entita kamery", card.entityId, entities) { onChange(card.copy(entityId = it)) }
-            SliderSetting(
-                title = "Obnovovat po (s)",
-                value = card.refreshSeconds.toFloat(),
-                onValueChange = { onChange(card.copy(refreshSeconds = it.roundToInt())) },
-                valueRange = 2f..120f,
+            IntFieldSetting(
+                title = "Obnovovat po",
+                value = card.refreshSeconds,
+                onValueChange = { onChange(card.copy(refreshSeconds = it.coerceIn(0, 3600))) },
+                suffix = "s",
+                supporting = "0 = neobnovovat",
             )
-            SliderSetting(
-                title = "Výška",
-                value = card.height.toFloat(),
-                onValueChange = { onChange(card.copy(height = it.roundToInt())) },
-                valueRange = 120f..400f,
+            IntFieldSetting(
+                title = "Výška náhledu",
+                value = card.height,
+                onValueChange = { onChange(card.copy(height = it.coerceIn(80, 900))) },
+                minimum = 80,
+                suffix = "dp",
             )
         }
     }

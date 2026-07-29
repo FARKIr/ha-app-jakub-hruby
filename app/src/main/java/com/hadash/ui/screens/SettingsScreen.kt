@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -41,6 +42,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.hadash.data.model.ConnectionStatus
 import com.hadash.data.model.DashboardPage
@@ -49,6 +52,8 @@ import com.hadash.ui.components.AppBackground
 import com.hadash.ui.components.SettingRow
 import com.hadash.ui.components.SettingsSection
 import com.hadash.ui.components.StepperSetting
+import com.hadash.ui.components.SwitchSetting
+import com.hadash.ui.icons.HaIcons
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -56,6 +61,7 @@ fun SettingsScreen(
     viewModel: AppViewModel,
     onBack: () -> Unit,
     onOpenAppearance: () -> Unit,
+    onOpenAlerts: () -> Unit,
     onOpenConnection: () -> Unit,
     onDisconnected: () -> Unit,
 ) {
@@ -68,6 +74,7 @@ fun SettingsScreen(
     var editingPage by remember { mutableStateOf<DashboardPage?>(null) }
     var showImport by remember { mutableStateOf(false) }
     var confirmForget by remember { mutableStateOf(false) }
+    var showPinSetup by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize()) {
         AppBackground { }
@@ -118,9 +125,75 @@ fun SettingsScreen(
                 SettingsSection("Vzhled") {
                     SettingRow(
                         title = "Vzhled a motiv",
-                        subtitle = "Barvy, písmo, styl karet, pozadí",
+                        subtitle = "Barvy, písmo, styl karet, pozadí i vlastní fotka",
                         onClick = onOpenAppearance,
                     )
+                }
+
+                SettingsSection("Hlídání") {
+                    SettingRow(
+                        title = "Upozornění na hodnoty",
+                        subtitle = if (config.alerts.isEmpty()) {
+                            "Zatím nic nehlídáš"
+                        } else {
+                            "${config.alerts.count { it.enabled }} aktivních z ${config.alerts.size}"
+                        },
+                        onClick = onOpenAlerts,
+                        trailing = {
+                            Icon(
+                                HaIcons.alert,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        },
+                    )
+                }
+
+                SettingsSection("Chování") {
+                    Column {
+                        SwitchSetting(
+                            title = "Nevypínat obrazovku",
+                            checked = config.behavior.keepScreenOn,
+                            subtitle = "Hodí se pro tablet na zdi",
+                        ) { enabled -> viewModel.updateBehavior { it.copy(keepScreenOn = enabled) } }
+                        SwitchSetting(
+                            title = "Vibrační odezva",
+                            checked = config.behavior.hapticFeedback,
+                        ) { enabled -> viewModel.updateBehavior { it.copy(hapticFeedback = enabled) } }
+                        SwitchSetting(
+                            title = "Ptát se před smazáním karty",
+                            checked = config.behavior.confirmCardDeletion,
+                        ) { enabled -> viewModel.updateBehavior { it.copy(confirmCardDeletion = enabled) } }
+                    }
+                }
+
+                SettingsSection("Zabezpečení") {
+                    Column {
+                        SettingRow(
+                            title = if (config.security.pin.isBlank()) "Nastavit PIN" else "Změnit PIN",
+                            subtitle = if (config.security.pin.isBlank()) {
+                                "PIN pak jde použít jako zámek karet i režimu úprav"
+                            } else {
+                                "PIN je nastavený"
+                            },
+                            onClick = { showPinSetup = true },
+                        )
+                        if (config.security.pin.isNotBlank()) {
+                            SwitchSetting(
+                                title = "Zamknout režim úprav",
+                                checked = config.security.lockEditMode,
+                                subtitle = "Úpravy dashboardu půjdou až po zadání PINu",
+                            ) { enabled -> viewModel.updateSecurity { it.copy(lockEditMode = enabled) } }
+                            SettingRow(
+                                title = "Odebrat PIN",
+                                subtitle = "Zámky karet se přepnou na běžné potvrzení",
+                                onClick = {
+                                    viewModel.updateSecurity { it.copy(pin = "", lockEditMode = false) }
+                                    viewModel.notify("PIN odebrán")
+                                },
+                            )
+                        }
+                    }
                 }
 
                 SettingsSection("Dashboardy") {
@@ -230,6 +303,17 @@ fun SettingsScreen(
         )
     }
 
+    if (showPinSetup) {
+        PinSetupDialog(
+            onDismiss = { showPinSetup = false },
+            onSave = { pin ->
+                viewModel.updateSecurity { it.copy(pin = pin) }
+                viewModel.notify("PIN uložen")
+                showPinSetup = false
+            },
+        )
+    }
+
     if (confirmForget) {
         AlertDialog(
             onDismissRequest = { confirmForget = false },
@@ -297,6 +381,65 @@ private fun PageEditorDialog(
             TextButton(onClick = { onSave(page.copy(name = name.ifBlank { page.name }, columns = columns)) }) {
                 Text("Uložit")
             }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Zrušit") } },
+    )
+}
+
+/** Sets a new PIN, requiring it to be typed twice. */
+@Composable
+private fun PinSetupDialog(
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    var pin by remember { mutableStateOf("") }
+    var repeated by remember { mutableStateOf("") }
+    val tooShort = pin.length < 4
+    val mismatch = repeated.isNotEmpty() && pin != repeated
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("PIN kód") },
+        text = {
+            Column {
+                Text(
+                    "Nejméně 4 číslice. PIN chrání zamčené karty a volitelně i režim úprav.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = pin,
+                    onValueChange = { pin = it.filter(Char::isDigit).take(12) },
+                    label = { Text("Nový PIN") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = repeated,
+                    onValueChange = { repeated = it.filter(Char::isDigit).take(12) },
+                    label = { Text("Zopakuj PIN") },
+                    singleLine = true,
+                    isError = mismatch,
+                    supportingText = if (mismatch) {
+                        { Text("PINy se neshodují", color = MaterialTheme.colorScheme.error) }
+                    } else {
+                        null
+                    },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(pin) },
+                enabled = !tooShort && pin == repeated,
+            ) { Text("Uložit") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Zrušit") } },
     )

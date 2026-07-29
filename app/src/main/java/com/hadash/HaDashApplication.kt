@@ -3,6 +3,7 @@ package com.hadash
 import android.app.Application
 import android.content.Context
 import com.hadash.data.HaRepository
+import com.hadash.data.alerts.AlertMonitor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,14 +28,30 @@ object ServiceLocator {
     @Volatile
     private var repositoryInstance: HaRepository? = null
 
+    @Volatile
+    private var alertMonitorInstance: AlertMonitor? = null
+
     fun init(context: Context) {
-        repository(context)
+        alertMonitor(context)
     }
 
     fun repository(context: Context): HaRepository =
         repositoryInstance ?: synchronized(this) {
             repositoryInstance ?: HaRepository(context.applicationContext, appScope).also {
                 repositoryInstance = it
+            }
+        }
+
+    /** Created together with the repository and started immediately. */
+    fun alertMonitor(context: Context): AlertMonitor =
+        alertMonitorInstance ?: synchronized(this) {
+            alertMonitorInstance ?: AlertMonitor(
+                context.applicationContext,
+                repository(context),
+                appScope,
+            ).also {
+                alertMonitorInstance = it
+                it.start()
             }
         }
 }

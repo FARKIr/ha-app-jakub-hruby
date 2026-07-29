@@ -14,6 +14,7 @@ import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Chair
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Computer
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Garage
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Help
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
@@ -336,4 +338,10 @@ object HaIcons {
     }
 
     val error: ImageVector = Icons.Rounded.Error
+
+    /** Named icons used by the app chrome rather than by entities. */
+    val lock: ImageVector = Icons.Rounded.Lock
+    val alert: ImageVector = Icons.Rounded.Notifications
+    val image: ImageVector = Icons.Rounded.Image
+    val duplicate: ImageVector = Icons.Rounded.ContentCopy
 }

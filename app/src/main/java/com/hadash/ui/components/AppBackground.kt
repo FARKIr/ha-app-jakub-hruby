@@ -8,9 +8,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.hadash.data.model.BackgroundStyle
 import com.hadash.ui.theme.LocalIsDark
 import com.hadash.ui.theme.LocalThemeConfig
@@ -37,6 +41,41 @@ fun AppBackground(
     Box(modifier = modifier.fillMaxSize().background(base)) {
         when (theme.backgroundStyle) {
             BackgroundStyle.SOLID -> Unit
+
+            BackgroundStyle.IMAGE -> {
+                val uri = theme.backgroundImageUri
+                if (uri.isNullOrBlank()) {
+                    // Nothing picked yet — fall back to a plain gradient.
+                    Canvas(Modifier.fillMaxSize()) {
+                        drawRect(
+                            Brush.verticalGradient(
+                                listOf(accent.copy(alpha = 0.18f), Color.Transparent)
+                            )
+                        )
+                    }
+                } else {
+                    AsyncImage(
+                        model = uri,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(
+                                if (theme.backgroundImageBlur > 0f) {
+                                    Modifier.blur(theme.backgroundImageBlur.dp)
+                                } else {
+                                    Modifier
+                                }
+                            ),
+                    )
+                    // Scrim keeps card text readable on top of any photo.
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(base.copy(alpha = theme.backgroundImageDim.coerceIn(0f, 1f)))
+                    )
+                }
+            }
 
             BackgroundStyle.GRADIENT -> Canvas(Modifier.fillMaxSize()) {
                 drawRect(
