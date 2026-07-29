@@ -20,13 +20,33 @@ přes oficiální REST a WebSocket API.
    `File → Open…` a vyber složku s tímto projektem. Android Studio (Ladybug / 2024.2.1
    nebo novější) si samo stáhne Gradle 8.9, Android Gradle Plugin 8.7.3 a SDK 35.
 
-3. **Spusť na telefonu** (`Run ▶`) a v úvodní obrazovce vyplň:
+3. **Spusť na telefonu** (`Run ▶`) a v úvodní obrazovce vyber způsob připojení:
+
+   **Místní síť**
    - IP adresa nebo doména – např. `192.168.1.10` nebo `ha.mojedomena.cz`
    - Port – standardně `8123`
    - HTTPS – zapni, pokud jede HA přes TLS
-   - Token z kroku 1
 
-   Tlačítko *Otestovat* ověří spojení dřív, než se cokoli uloží.
+   **Nabu Casa Cloud** ([nabucasa.com](https://www.nabucasa.com/), [návod](https://www.nabucasa.com/config/remote/))
+   - Stačí adresa typu `neco.ui.nabu.casa` – najdeš ji v HA v *Nastavení →
+     Home Assistant Cloud → Vzdálený přístup*
+   - Port ani HTTPS se nenastavují, cloud jede vždy přes `https` na portu 443
+
+   Do obou variant patří token z kroku 1 (je stejný). Pod formulářem je vidět
+   výsledná adresa, na kterou se aplikace připojí, a tlačítko *Otestovat* ověří
+   spojení dřív, než se cokoli uloží.
+
+### Jak se skládá adresa
+
+| Co zadáš | Výsledek |
+|---|---|
+| `192.168.1.10`, port 8123 | `http://192.168.1.10:8123` |
+| `10.0.0.5:8443` | `http://10.0.0.5:8443` (port v adrese má přednost) |
+| `https://ha.domena.cz` | `https://ha.domena.cz` (standardní port 443) |
+| `neco.ui.nabu.casa` v režimu Cloud | `https://neco.ui.nabu.casa` |
+
+Adresa se dá vložit i jako celé URL včetně cesty (`https://neco.ui.nabu.casa/lovelace/0`),
+schéma i cesta se odstraní.
 
 4. **Postav si dashboard** – ikona tužky vpravo nahoře zapne režim úprav,
    pak *Přidat kartu*.

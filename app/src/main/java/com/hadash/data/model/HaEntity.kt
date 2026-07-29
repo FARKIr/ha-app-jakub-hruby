@@ -83,6 +83,15 @@ data class HistorySeries(
 /** Coarse connection state surfaced in the UI. */
 enum class ConnectionStatus { DISCONNECTED, CONNECTING, CONNECTED, AUTH_FAILED, ERROR }
 
+/** How the app reaches Home Assistant. */
+enum class ConnectionMode(val label: String) {
+    /** Direct connection on the local network: IP, port and optional TLS. */
+    LOCAL("Místní síť"),
+
+    /** Nabu Casa / Home Assistant Cloud: always HTTPS on the standard port. */
+    CLOUD("Nabu Casa Cloud"),
+}
+
 /** Everything needed to reach a Home Assistant instance. */
 @Serializable
 data class HaConnection(
@@ -90,23 +99,74 @@ data class HaConnection(
     val port: Int = 8123,
     val useSsl: Boolean = false,
     val token: String = "",
+    val mode: ConnectionMode = ConnectionMode.LOCAL,
 ) {
     val isConfigured: Boolean get() = host.isNotBlank() && token.isNotBlank()
 
-    private val hostWithoutScheme: String
-        get() = host.trim()
-            .removePrefix("https://")
-            .removePrefix("http://")
-            .trimEnd('/')
+    private val trimmedHost: String get() = host.trim()
 
-    /** Host may already carry an explicit port (e.g. `10.0.0.5:8123`); respect it when it does. */
-    private val authority: String
-        get() {
-            val h = hostWithoutScheme
-            return if (h.contains(':') && !h.endsWith(":")) h else "$h:$port"
+    /** Scheme the user typed as part of the address, if any. */
+    private val typedScheme: String?
+        get() = when {
+            trimmedHost.startsWith("https://", ignoreCase = true) -> "https"
+            trimmedHost.startsWith("http://", ignoreCase = true) -> "http"
+            else -> null
         }
 
-    val baseUrl: String get() = "${if (useSsl) "https" else "http"}://$authority"
+    /** Address without scheme, path or trailing slash — pasting a full URL works. */
+    private val authorityPart: String
+        get() = trimmedHost
+            .removePrefix("https://").removePrefix("HTTPS://")
+            .removePrefix("http://").removePrefix("HTTP://")
+            .trim()
+            .substringBefore('/')
+            .trim()
 
-    val webSocketUrl: String get() = "${if (useSsl) "wss" else "ws"}://$authority/api/websocket"
+    val hostname: String get() = authorityPart.substringBefore(':').trim()
+
+    /** Port written straight into the address, e.g. `10.0.0.5:8123`. */
+    private val explicitPort: Int?
+        get() = authorityPart.substringAfter(':', "").trim().toIntOrNull()
+
+    private val isIpAddress: Boolean
+        get() = hostname.isNotEmpty() && hostname.all { it.isDigit() || it == '.' }
+
+    /** Cloud is HTTPS by definition; otherwise a typed scheme beats the switch. */
+    val secure: Boolean
+        get() = when {
+            mode == ConnectionMode.CLOUD -> true
+            typedScheme == "https" -> true
+            typedScheme == "http" -> false
+            else -> useSsl
+        }
+
+    /**
+     * Which port to put in the URL, or null for the scheme default.
+     *
+     * Nabu Casa answers on 443, so appending the local 8123 is exactly what
+     * makes a pasted `*.ui.nabu.casa` address fail. The same applies to a
+     * reverse proxy reached through a plain `https://domain` address.
+     */
+    val effectivePort: Int?
+        get() = when {
+            explicitPort != null -> explicitPort
+            mode == ConnectionMode.CLOUD -> null
+            typedScheme == "https" && !isIpAddress -> null
+            else -> port
+        }
+
+    private val authority: String
+        get() = hostname + (effectivePort?.let { ":$it" } ?: "")
+
+    val baseUrl: String get() = "${if (secure) "https" else "http"}://$authority"
+
+    val webSocketUrl: String get() = "${if (secure) "wss" else "ws"}://$authority/api/websocket"
+
+    /** Short description for the settings list. */
+    val summary: String
+        get() = when {
+            !isConfigured -> "Nenastaveno"
+            mode == ConnectionMode.CLOUD -> "Nabu Casa Cloud · $hostname"
+            else -> baseUrl
+        }
 }

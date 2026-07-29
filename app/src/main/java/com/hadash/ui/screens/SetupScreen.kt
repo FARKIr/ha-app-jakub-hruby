@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +28,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -36,17 +38,24 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.hadash.data.model.ConnectionMode
 import com.hadash.data.model.HaConnection
 import com.hadash.ui.AppViewModel
 import com.hadash.ui.components.AppBackground
 import com.hadash.ui.components.CardShell
+import com.hadash.ui.icons.HaIcons
 import kotlinx.coroutines.launch
+
+private const val NABU_CASA_URL = "https://www.nabucasa.com/"
+private const val NABU_CASA_HELP_URL = "https://www.nabucasa.com/config/remote/"
+
 
 /**
  * First-run screen: IP / port / TLS and a long-lived access token, with a
@@ -59,6 +68,7 @@ fun SetupScreen(
     onBack: (() -> Unit)? = null,
 ) {
     val existing by viewModel.connection.collectAsState()
+    var mode by remember(existing.mode) { mutableStateOf(existing.mode) }
     var host by remember(existing.host) { mutableStateOf(existing.host) }
     var port by remember(existing.port) { mutableStateOf(existing.port.toString()) }
     var useSsl by remember(existing.useSsl) { mutableStateOf(existing.useSsl) }
@@ -69,12 +79,14 @@ fun SetupScreen(
     var success by remember { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
+    val uriHandler = LocalUriHandler.current
 
     fun candidate() = HaConnection(
         host = host.trim(),
         port = port.trim().toIntOrNull() ?: 8123,
         useSsl = useSsl,
         token = token.trim(),
+        mode = mode,
     )
 
     AppBackground {
@@ -108,32 +120,96 @@ fun SetupScreen(
             Spacer(Modifier.height(28.dp))
 
             CardShell(modifier = Modifier.fillMaxWidth()) {
-                OutlinedTextField(
-                    value = host,
-                    onValueChange = { host = it; result = null },
-                    label = { Text("IP adresa nebo doména") },
-                    placeholder = { Text("192.168.1.10") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Způsob připojení", style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ConnectionMode.entries.forEach { option ->
+                        FilterChip(
+                            selected = mode == option,
+                            onClick = {
+                                mode = option
+                                result = null
+                            },
+                            label = { Text(option.label) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+
+                if (mode == ConnectionMode.CLOUD) {
                     OutlinedTextField(
-                        value = port,
-                        onValueChange = { port = it.filter(Char::isDigit); result = null },
-                        label = { Text("Port") },
+                        value = host,
+                        onValueChange = { host = it; result = null },
+                        label = { Text("Adresa Nabu Casa") },
+                        placeholder = { Text("neco.ui.nabu.casa") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Number,
+                            keyboardType = KeyboardType.Uri,
                             imeAction = ImeAction.Next,
                         ),
-                        modifier = Modifier.width(130.dp),
+                        modifier = Modifier.fillMaxWidth(),
                     )
-                    Spacer(Modifier.width(16.dp))
-                    Column {
-                        Text("HTTPS", style = MaterialTheme.typography.bodyMedium)
-                        Switch(checked = useSsl, onCheckedChange = { useSsl = it; result = null })
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Adresu najdeš v Home Assistantu: Nastavení → Home Assistant Cloud → " +
+                            "Vzdálený přístup. Port ani HTTPS se nenastavují, cloud jede vždy " +
+                            "přes https na standardním portu.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Row {
+                        TextButton(onClick = { uriHandler.openUri(NABU_CASA_URL) }) {
+                            Icon(
+                                HaIcons.openInNew,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Nabu Casa")
+                        }
+                        TextButton(onClick = { uriHandler.openUri(NABU_CASA_HELP_URL) }) {
+                            Text("Návod")
+                        }
+                    }
+                } else {
+                    OutlinedTextField(
+                        value = host,
+                        onValueChange = { host = it; result = null },
+                        label = { Text("IP adresa nebo doména") },
+                        placeholder = { Text("192.168.1.10") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = port,
+                            onValueChange = { port = it.filter(Char::isDigit); result = null },
+                            label = { Text("Port") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Number,
+                                imeAction = ImeAction.Next,
+                            ),
+                            modifier = Modifier.width(130.dp),
+                        )
+                        Spacer(Modifier.width(16.dp))
+                        Column {
+                            Text("HTTPS", style = MaterialTheme.typography.bodyMedium)
+                            Switch(checked = useSsl, onCheckedChange = { useSsl = it; result = null })
+                        }
+                    }
+                    if (candidate().effectivePort == null && host.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "Adresa je celé https:// URL, takže se použije standardní port 443 " +
+                                "(typicky reverzní proxy). Jiný port napiš přímo do adresy, " +
+                                "např. ha.domena.cz:8123.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -157,10 +233,25 @@ fun SetupScreen(
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "Token vytvoříš v Home Assistantu ve svém profilu dole v sekci „Dlouhodobé přístupové tokeny“.",
+                    "Token vytvoříš v Home Assistantu ve svém profilu dole v sekci „Dlouhodobé přístupové tokeny“. " +
+                        "Stejný token funguje pro místní i cloudové připojení.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+
+                if (host.isNotBlank()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "Aplikace se připojí na:",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        candidate().baseUrl,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
 
             Spacer(Modifier.height(18.dp))
@@ -189,7 +280,11 @@ fun SetupScreen(
                             success = outcome.isSuccess
                             result = outcome.fold(
                                 onSuccess = { "Spojení funguje." },
-                                onFailure = { it.message ?: "Spojení selhalo." },
+                                // Showing the URL turns "nespojilo se" into
+                                // something the user can actually check.
+                                onFailure = {
+                                    "${it.message ?: "Spojení selhalo."}\n${candidate().baseUrl}"
+                                },
                             )
                             testing = false
                         }

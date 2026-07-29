@@ -104,8 +104,8 @@ fun SettingsScreen(
                 SettingsSection("Připojení") {
                     Column {
                         SettingRow(
-                            title = connection.host.ifBlank { "Nenastaveno" },
-                            subtitle = "${connection.baseUrl} · ${statusLabel(status)}",
+                            title = connection.hostname.ifBlank { "Nenastaveno" },
+                            subtitle = "${connection.summary} · ${statusLabel(status)}",
                             onClick = onOpenConnection,
                             trailing = { TextButton(onClick = onOpenConnection) { Text("Změnit") } },
                         )

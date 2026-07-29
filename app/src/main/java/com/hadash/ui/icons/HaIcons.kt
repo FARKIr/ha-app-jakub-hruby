@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.Microwave
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Nightlight
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Opacity
 import androidx.compose.material.icons.rounded.Outlet
@@ -344,4 +345,5 @@ object HaIcons {
     val alert: ImageVector = Icons.Rounded.Notifications
     val image: ImageVector = Icons.Rounded.Image
     val duplicate: ImageVector = Icons.Rounded.ContentCopy
+    val openInNew: ImageVector = Icons.Rounded.OpenInNew
 }
